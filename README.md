@@ -103,7 +103,7 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
 | Global | **Ctrl+Q** quit · **F1** / **?** help · **Esc** cancel the running request, else go back · Tab/Shift+Tab move focus · Enter open/select |
 | Login | **Ctrl+S** connect · **Ctrl+E** load from environment · Esc cancel a connection attempt |
 | Any list | ↑/↓/PgUp/PgDn (the next page loads automatically near the end) · **m** load next page · **r** reload/retry · type in the filter box (server-side; Enter applies immediately) |
-| Projects | **/** global repository search and favorites · **~** my personal repositories |
+| Projects | **/** global repository search · **f** favorites · **~** my personal repositories |
 | Repositories | **\*** add/remove the highlighted repository as a favorite · **Ctrl+T** switch between the All and Favorites tabs (global search only) |
 | Repository | **f** files · **b** branches · **p** pull requests · **c** clone · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
 | File view | **m** load more lines |

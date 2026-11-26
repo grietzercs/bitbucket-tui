@@ -36,6 +36,7 @@ class _Session(BaseScreen):
 class ProjectsScreen(_Session):
     BINDINGS = [
         Binding("slash", "search_repos", "Search repos"),
+        Binding("f", "favorites", "Favorites"),
         Binding("tilde", "personal", "My repos"),
     ]
 
@@ -57,7 +58,7 @@ class ProjectsScreen(_Session):
         self.title = "Projects"
         self.sub_title = self.bapp.session_label()
         lines = [f"Connected to {info.base_url}  ·  Bitbucket {info.version or '?'}  ·  user: {info.username or '?'}"]
-        lines.append("Enter: open project   /: search all repositories and favorites   ~: my personal repositories   F1: help")
+        lines.append("Enter: open project   /: search all repositories   f: favorites   ~: my personal repositories   F1: help")
         for w in info.warnings:
             lines.append(f"Warning: {w}")
         self.query_one("#info", Static).update(Text("\n".join(lines)))
@@ -72,6 +73,9 @@ class ProjectsScreen(_Session):
 
     def action_search_repos(self) -> None:
         self.app.push_screen(ReposScreen(None))
+
+    def action_favorites(self) -> None:
+        self.app.push_screen(ReposScreen(None, favorites=True))
 
     def action_personal(self) -> None:
         user = self.bapp.server.user
@@ -92,15 +96,16 @@ class ReposScreen(_Session):
         Binding("ctrl+t", "switch_tab", "All/Favorites"),
     ]
 
-    def __init__(self, project: Optional[Project]) -> None:
+    def __init__(self, project: Optional[Project], favorites: bool = False) -> None:
         super().__init__()
         self.project = project
+        self.favorites = favorites
 
     def compose(self) -> ComposeResult:
         yield Header()
         if self.project is None:
             cols = ["Project", "Slug", "Name", "State"]
-            with TabbedContent(initial="all"):
+            with TabbedContent(initial="favorites" if self.favorites else "all"):
                 with TabPane("All", id="all"):
                     yield PagedTable(cols, self._fetch, self._row, limit=50,
                                      filter_placeholder="Search all repositories by name (server-side, /rest/api/1.0/repos?name=)…",
@@ -119,7 +124,10 @@ class ReposScreen(_Session):
         self.title = "Repositories" if self.project is None else f"{self.project.key}: {self.project.name}"
         self.sub_title = self.bapp.session_label()
         pt = self._table()
-        if self.project is None:
+        if self.favorites:
+            pt.reload()
+            pt.focus_table()
+        elif self.project is None:
             pt.query_one(".filter").focus()
         else:
             pt.focus_table()
