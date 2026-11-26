@@ -16,7 +16,7 @@ from textual.widgets import Footer, Header, Select, Static, TabbedContent, TabPa
 from .. import config
 from ..api import PR_STATES
 from ..api.models import Branch, BrowseEntry, Page, Project, PullRequest, Repository, format_ts
-from .common import BaseScreen, PagedTable, error_text, guarded, human_size, ui_timeout
+from .common import BaseScreen, PagedTable, copy_link, error_text, guarded, human_size, ui_timeout, web_url
 
 if TYPE_CHECKING:  # pragma: no cover
     from .app import BitbucketApp
@@ -94,6 +94,7 @@ class ReposScreen(_Session):
     BINDINGS = [
         Binding("asterisk", "toggle_favorite", "Favorite"),
         Binding("ctrl+t", "switch_tab", "All/Favorites"),
+        Binding("y", "copy_link", "Copy link"),
     ]
 
     def __init__(self, project: Optional[Project], favorites: bool = False) -> None:
@@ -193,6 +194,11 @@ class ReposScreen(_Session):
         tc = self.query_one(TabbedContent)
         tc.active = "favorites" if tc.active == "all" else "all"
 
+    def action_copy_link(self) -> None:
+        repo = self._table().current_item()
+        if repo is not None:
+            copy_link(self.app, web_url(self.bapp.server.base_url, repo))
+
     def action_toggle_favorite(self) -> None:
         pt = self._table()
         repo = pt.current_item()
@@ -213,6 +219,7 @@ class RepoScreen(_Session):
         Binding("b", "tab('branches')", "Branches"),
         Binding("p", "tab('prs')", "PRs"),
         Binding("c", "clone", "Clone"),
+        Binding("y", "copy_link", "Copy link"),
         Binding("s", "cycle_state", "PR state", show=False),
         Binding("backspace", "up_dir", "Up dir", show=False),
     ]
@@ -360,6 +367,18 @@ class RepoScreen(_Session):
 
     def action_tab(self, name: str) -> None:
         self.query_one(TabbedContent).active = name
+
+    def action_copy_link(self) -> None:
+        base, repo = self.bapp.server.base_url, self.repo
+        tab = self.query_one(TabbedContent).active
+        item = self.query_one(f"#{tab}-table", PagedTable).current_item() if tab != "files" else None
+        if isinstance(item, Branch):
+            url = web_url(base, repo, ref=item.id)
+        elif isinstance(item, PullRequest):
+            url = web_url(base, repo, pr_id=item.id)
+        else:
+            url = web_url(base, repo, self.path, self.ref)
+        copy_link(self.app, url)
 
     def action_clone(self) -> None:
         from .clone import CloneScreen

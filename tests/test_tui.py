@@ -437,3 +437,45 @@ async def test_favorites_tab(fake):
         await wait_for(pilot, lambda: isinstance(app.screen, ReposScreen))
         await pilot.press("asterisk")
         await wait_for(pilot, lambda: favs.table.row_count == 0 and not favs.loading, msg="favorite removed")
+
+
+async def test_copy_link(fake, monkeypatch):
+    copied = []
+    monkeypatch.setattr("bbtui.tui.common.shutil.which", lambda name: None)
+    app = make_app(fake)
+    monkeypatch.setattr(app, "copy_to_clipboard", copied.append)
+    async with app.run_test(size=SIZE) as pilot:
+        await login(app, pilot)
+        base = app.server.base_url
+        await pilot.press("slash")
+        await wait_for(pilot, lambda: isinstance(app.screen, ReposScreen))
+        everything = app.screen.query_one("#all-table", PagedTable)
+        await wait_for(pilot, lambda: everything.table.row_count > 0, msg="repos loaded")
+        everything.focus_table()
+        listed = everything.current_item()
+        await pilot.press("y")
+        assert copied[-1] == f"{base}/projects/{listed.project.key}/repos/{listed.slug}/browse"
+        app.pop_screen()
+        await pilot.pause()
+        repo = (await app.client.search_repos(name="alpha")).values[0]
+        app.push_screen(RepoScreen(repo))
+        await pilot.pause()
+        await pilot.press("y")
+        assert copied[-1] == f"{base}/projects/PRJ/repos/alpha/browse"
+        await pilot.press("b")
+        branches = app.screen.query_one("#branches-table", PagedTable)
+        await wait_for(pilot, lambda: branches.table.row_count > 0, msg="branches")
+        branches.focus_table()
+        await pilot.press("y")
+        assert copied[-1].startswith(f"{base}/projects/PRJ/repos/alpha/browse?at=refs%2Fheads%2F")
+        await pilot.press("p")
+        prs = app.screen.query_one("#prs-table", PagedTable)
+        await wait_for(pilot, lambda: prs.table.row_count > 0, msg="PRs")
+        prs.focus_table()
+        await pilot.press("y")
+        assert copied[-1] == f"{base}/projects/PRJ/repos/alpha/pull-requests/{prs.current_item().id}"
+        app.pop_screen()
+        await pilot.pause()
+        await _open_pr(app, pilot, 1)
+        await pilot.press("y")
+        assert copied[-1] == f"{base}/projects/PRJ/repos/alpha/pull-requests/1"

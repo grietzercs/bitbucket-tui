@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
+import subprocess
 import time
 from typing import Any, Awaitable, Callable, List, Optional, Sequence, TypeVar
+from urllib.parse import quote
 
 from rich.text import Text
 from textual import on
@@ -26,7 +29,7 @@ from textual.widgets import Button, DataTable, Input, Label, Static, TextArea
 from textual.worker import Worker
 
 from ..api.errors import BitbucketError, TimeoutError_
-from ..api.models import Page
+from ..api.models import Page, Repository
 from ..api.paging import Pager
 from ..redact import redact
 
@@ -58,6 +61,27 @@ async def guarded(coro: Awaitable[T], timeout: float) -> T:
 
 def ui_timeout(widget: Any) -> float:
     return float(getattr(widget.app, "ui_timeout", 60.0))
+
+
+def web_url(base_url: str, repo: Repository, path: str = "", ref: str = "", pr_id: Optional[int] = None) -> str:
+    """Web UI address of a repository location (``ref``/``path``) or, with ``pr_id``, of a pull request."""
+    project = repo.project
+    owner = f"users/{project.key.lstrip('~')}" if project.is_personal else f"projects/{project.key}"
+    root = f"{base_url}/{owner}/repos/{repo.slug}"
+    if pr_id is not None:
+        return f"{root}/pull-requests/{pr_id}"
+    url = f"{root}/browse" + (f"/{quote(path)}" if path else "")
+    return url + (f"?at={quote(ref, safe='')}" if ref else "")
+
+
+def copy_link(app: Any, url: str) -> None:
+    """Put ``url`` on the system clipboard (pbcopy on macOS, else the terminal's OSC 52 support)."""
+    pbcopy = shutil.which("pbcopy")
+    if pbcopy:
+        subprocess.run([pbcopy], input=url.encode(), check=False, timeout=5)
+    else:
+        app.copy_to_clipboard(url)
+    app.notify(f"Copied {url}", timeout=4)
 
 
 class LazyDataTable(DataTable):
@@ -444,12 +468,13 @@ HELP_TEXT = """\
   type in the filter box: server-side filter (Enter to apply immediately)
 
 [b]Projects[/b]   /  global repository search   f  favorites   ~  my personal repositories
-[b]Repositories[/b] *  add / remove favorite   Ctrl+T  switch All / Favorites (global search)
+[b]Repositories[/b] *  add / remove favorite   y  copy web link   Ctrl+T  switch All / Favorites (global search)
 [b]Repository[/b] f files   b branches   p pull requests   c clone   Backspace  up a directory
+              y  copy web link (current location, highlighted branch or PR)
               s  cycle PR state filter (OPEN → MERGED → DECLINED → ALL)
 [b]File view[/b]  m  load more lines
 [b]Pull request[/b] d diff   M merge   a approve   w needs work   X decline
-              n  add comment   c clone source branch   R refresh   m more activity
+              n  add comment   c clone source branch   R refresh   m more activity   y  copy web link
 [b]Diff[/b]       n / p next / previous file   x toggle context lines (3/10)
 [b]Clone[/b]      → (right arrow) accepts a path completion suggestion
 """

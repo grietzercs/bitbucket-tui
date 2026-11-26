@@ -104,10 +104,10 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
 | Login | **Ctrl+S** connect · **Ctrl+E** load from environment · Esc cancel a connection attempt |
 | Any list | ↑/↓/PgUp/PgDn (the next page loads automatically near the end) · **m** load next page · **r** reload/retry · type in the filter box (server-side; Enter applies immediately) |
 | Projects | **/** global repository search · **f** favorites · **~** my personal repositories |
-| Repositories | **\*** add/remove the highlighted repository as a favorite · **Ctrl+T** switch between the All and Favorites tabs (global search only) |
-| Repository | **f** files · **b** branches · **p** pull requests · **c** clone · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
+| Repositories | **\*** add/remove the highlighted repository as a favorite · **y** copy the highlighted repository's web link · **Ctrl+T** switch between the All and Favorites tabs (global search only) |
+| Repository | **f** files · **b** branches · **p** pull requests · **c** clone · **y** copy web link (current location, or the highlighted branch or pull request) · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
 | File view | **m** load more lines |
-| Pull request | **d** diff · **M** merge · **a** approve · **w** needs work · **X** decline · **n** comment · **c** clone source branch · **R** refresh · **m** more activity |
+| Pull request | **d** diff · **M** merge · **a** approve · **w** needs work · **X** decline · **n** comment · **c** clone source branch · **y** copy web link · **R** refresh · **m** more activity |
 | Diff | **n**/**p** next/previous file · **x** toggle context lines (3/10) · Tab to focus and scroll the diff |
 | Clone | **Ctrl+S** start · → accept path completion · Esc cancel a running clone |
 

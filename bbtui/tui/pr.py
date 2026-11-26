@@ -20,7 +20,9 @@ from textual.worker import Worker
 from ..api.errors import ConflictError
 from ..api.models import Activity, Change, MergeCheck, MergeConfig, Page, PullRequest, Repository, format_ts
 from ..api.paging import Pager
-from .common import BaseScreen, ConfirmScreen, PagedTable, TextPromptScreen, error_text, guarded, ui_timeout
+from .common import (
+    BaseScreen, ConfirmScreen, PagedTable, TextPromptScreen, copy_link, error_text, guarded, ui_timeout, web_url,
+)
 from .diffrender import change_label, change_path, render_file_diff
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -129,6 +131,7 @@ class PullRequestScreen(BaseScreen):
         Binding("X", "decline", "Decline"),
         Binding("n", "comment", "Comment"),
         Binding("c", "clone", "Clone branch"),
+        Binding("y", "copy_link", "Copy link"),
         Binding("R", "refresh", "Refresh"),
         Binding("m", "more_activity", "More activity", show=False),
     ]
@@ -190,8 +193,11 @@ class PullRequestScreen(BaseScreen):
     def _render_pr(self) -> None:
         self.query_one("#overview-body", Static).update(render_pr_overview(self.pr, self.repo))
         self.query_one("#merge-check", Static).update(render_merge_check(self.check, self.check_error))
-        hint = "d: diff   M: merge   a: approve   w: needs work   X: decline   n: comment   c: clone branch   R: refresh"
+        hint = "d: diff   M: merge   a: approve   w: needs work   X: decline   n: comment   c: clone branch   y: copy link   R: refresh"
         self._status(hint)
+
+    def action_copy_link(self) -> None:
+        copy_link(self.app, web_url(self.bapp.server.base_url, self.repo, pr_id=self.pr.id))
 
     def action_refresh(self) -> None:
         self.run_api(self._refresh(), group="pr-refresh")
