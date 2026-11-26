@@ -14,7 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from typing import Any, AsyncIterator, Callable, Dict, Optional, TypeVar
+from typing import Any, AsyncIterator, Callable, Dict, List, Optional, TypeVar
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import httpx
@@ -429,6 +429,36 @@ class BitbucketClient:
             limit=limit,
             params={"state": state, "order": "NEWEST"},
         )
+
+    async def list_all_branches(self, project_key: str, slug: str, max_items: int = 1000) -> List[Branch]:
+        return [
+            b async for b in self.iter_all(
+                f"{self._repo_path(project_key, slug)}/branches", Branch.from_json,
+                params={"orderBy": "MODIFICATION", "details": "false"}, max_items=max_items,
+            )
+        ]
+
+    async def create_pull_request(
+        self, project_key: str, slug: str, from_id: str, to_id: str, title: str, description: str = ""
+    ) -> PullRequest:
+        """Open a pull request between two branches (ref ids such as ``refs/heads/x``) of one repository."""
+        if not title.strip():
+            raise ConfigError("Title is empty")
+        if from_id == to_id:
+            raise ConfigError("Source and target branch are the same")
+        repo = {"slug": slug, "project": {"key": project_key}}
+        body = {
+            "title": title.strip(),
+            "description": description,
+            "state": "OPEN",
+            "open": True,
+            "closed": False,
+            "locked": False,
+            "fromRef": {"id": from_id, "repository": repo},
+            "toRef": {"id": to_id, "repository": repo},
+            "reviewers": [],
+        }
+        return PullRequest.from_json(await self.post_json(self._pr_path(project_key, slug), body))
 
     async def get_pull_request(self, project_key: str, slug: str, pr_id: int) -> PullRequest:
         return PullRequest.from_json(await self.get_json(self._pr_path(project_key, slug, pr_id)))

@@ -470,6 +470,7 @@ HELP_TEXT = """\
 [b]Projects[/b]   /  global repository search   f  favorites   ~  my personal repositories
 [b]Repositories[/b] *  add / remove favorite   y  copy web link   Ctrl+T  switch All / Favorites (global search)
 [b]Repository[/b] f files   b branches   p pull requests   c clone   Backspace  up a directory
+              N  new PR from highlighted branch (Branches tab)
               y  copy web link (current location, highlighted branch or PR)
               s  cycle PR state filter (OPEN → MERGED → DECLINED → ALL)
 [b]File view[/b]  m  load more lines

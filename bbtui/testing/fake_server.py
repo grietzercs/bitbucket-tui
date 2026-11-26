@@ -396,6 +396,30 @@ class FakeBitbucket:
             state = q.get("state", "OPEN").upper()
             vals = [p for p in self.prs.get(rk, []) if state == "ALL" or p["state"] == state]
             return httpx.Response(200, json=self._paged(vals, request))
+        if rest == "/pull-requests" and m == "POST":
+            body = json.loads(request.content or b"{}")
+            from_id, to_id = body["fromRef"]["id"], body["toRef"]["id"]
+            if from_id == to_id:
+                return _err(409, "Source and target branches are the same.")
+            prs = self.prs.setdefault(rk, [])
+            pid = max((p["id"] for p in prs), default=0) + 1
+            branch = {b["id"]: b for b in self.branches.get(rk, [])}
+            created = {
+                "id": pid, "version": 0, "title": body["title"], "description": body.get("description", ""),
+                "state": "OPEN", "open": True, "closed": False,
+                "createdDate": 1700000000000 + pid * 1000, "updatedDate": 1700000500000 + pid * 1000,
+                "fromRef": {"id": from_id, "displayId": from_id.split("/", 2)[-1], "repository": repo,
+                            "latestCommit": branch.get(from_id, {}).get("latestCommit", "c" * 40)},
+                "toRef": {"id": to_id, "displayId": to_id.split("/", 2)[-1], "repository": repo,
+                          "latestCommit": branch.get(to_id, {}).get("latestCommit", "a" * 40)},
+                "locked": False,
+                "author": {"user": USERS[self.username] if self.username in USERS else _user(self.username, self.username),
+                           "role": "AUTHOR", "approved": False, "status": "UNAPPROVED"},
+                "reviewers": [], "participants": [], "properties": {"commentCount": 0, "openTaskCount": 0},
+                "links": {"self": [{"href": f"{self.base_url}/projects/{repo['project']['key']}/repos/{slug}/pull-requests/{pid}"}]},
+            }
+            prs.insert(0, created)
+            return httpx.Response(201, json=created)
         pm = re.match(r"^/pull-requests/(\d+)(/.*)?$", rest)
         if pm:
             pid = int(pm.group(1))

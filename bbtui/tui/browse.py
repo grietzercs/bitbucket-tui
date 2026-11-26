@@ -219,6 +219,7 @@ class RepoScreen(_Session):
         Binding("b", "tab('branches')", "Branches"),
         Binding("p", "tab('prs')", "PRs"),
         Binding("c", "clone", "Clone"),
+        Binding("N", "new_pr", "New PR"),
         Binding("y", "copy_link", "Copy link"),
         Binding("s", "cycle_state", "PR state", show=False),
         Binding("backspace", "up_dir", "Up dir", show=False),
@@ -367,6 +368,25 @@ class RepoScreen(_Session):
 
     def action_tab(self, name: str) -> None:
         self.query_one(TabbedContent).active = name
+
+    def action_new_pr(self) -> None:
+        from .pr import CreatePullRequestScreen, PullRequestScreen
+
+        on_branches = self.query_one(TabbedContent).active == "branches"
+        branch = self.query_one("#branches-table", PagedTable).current_item() if on_branches else None
+        if branch is None:
+            self.notify("Highlight a branch on the Branches tab (b) first.", severity="warning")
+            return
+
+        def created(pr: Optional[PullRequest]) -> None:
+            if pr is None:
+                return
+            prs = self.query_one("#prs-table", PagedTable)
+            if prs.loaded_once:
+                prs.reload()
+            self.app.push_screen(PullRequestScreen(self.repo, pr))
+
+        self.app.push_screen(CreatePullRequestScreen(self.repo, branch), created)
 
     def action_copy_link(self) -> None:
         base, repo = self.bapp.server.base_url, self.repo

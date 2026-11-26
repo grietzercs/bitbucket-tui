@@ -3,7 +3,7 @@
 import asyncio
 
 from rich.console import Console
-from textual.widgets import Button, Input, RadioButton, Static
+from textual.widgets import Button, Input, RadioButton, Select, Static
 
 from bbtui.config import EnvCredentials, Settings
 from bbtui.testing.fake_server import DEMO_TOKEN, DEMO_URL, FakeBitbucket
@@ -12,7 +12,7 @@ from bbtui.tui.browse import FileViewScreen, ProjectsScreen, RepoScreen, ReposSc
 from bbtui.tui.clone import CloneScreen
 from bbtui.tui.common import PagedTable
 from bbtui.tui.login import LoginScreen
-from bbtui.tui.pr import DiffScreen, MergeScreen, PullRequestScreen
+from bbtui.tui.pr import CreatePullRequestScreen, DiffScreen, MergeScreen, PullRequestScreen
 
 SIZE = (140, 45)
 
@@ -479,3 +479,49 @@ async def test_copy_link(fake, monkeypatch):
         await _open_pr(app, pilot, 1)
         await pilot.press("y")
         assert copied[-1] == f"{base}/projects/PRJ/repos/alpha/pull-requests/1"
+
+
+async def test_create_pr_from_highlighted_branch(fake):
+    app = make_app(fake)
+    async with app.run_test(size=SIZE) as pilot:
+        await login(app, pilot)
+        repo = (await app.client.search_repos(name="alpha")).values[0]
+        app.push_screen(RepoScreen(repo))
+        await pilot.pause()
+        repo_screen = app.screen
+        await pilot.press("N")  # files tab: no branch highlighted
+        assert isinstance(app.screen, RepoScreen)
+        await pilot.press("b")
+        branches = repo_screen.query_one("#branches-table", PagedTable)
+        await wait_for(pilot, lambda: branches.table.row_count == 3, msg="branches")
+        branches.focus_table()
+        await pilot.press("down")  # develop
+        await pilot.press("N")
+        await wait_for(pilot, lambda: isinstance(app.screen, CreatePullRequestScreen), msg="create dialog")
+        dialog = app.screen
+        await wait_for(pilot, lambda: not dialog.query_one("#c-create", Button).disabled, msg="branches loaded")
+        assert dialog.query_one("#c-from", Select).value == "refs/heads/develop"
+        assert dialog.query_one("#c-to", Select).value == "refs/heads/master"
+        assert dialog.query_one("#c-title", Input).value == "develop"
+        dialog.query_one("#c-to", Select).value = "refs/heads/feature/x"
+        dialog.query_one("#c-title", Input).value = "Merge develop into x"
+        dialog.query_one("#c-create", Button).press()
+        await wait_for(pilot, lambda: isinstance(app.screen, PullRequestScreen), msg="new PR opened")
+        pr = app.screen.pr
+        assert (pr.title, pr.from_ref.display_id, pr.to_ref.display_id) == ("Merge develop into x", "develop", "feature/x")
+
+
+async def test_create_pr_rejects_same_branch(fake):
+    app = make_app(fake)
+    async with app.run_test(size=SIZE) as pilot:
+        await login(app, pilot)
+        repo = (await app.client.search_repos(name="alpha")).values[0]
+        branch = (await app.client.list_all_branches("PRJ", "alpha"))[1]
+        app.push_screen(CreatePullRequestScreen(repo, branch))
+        await pilot.pause()
+        dialog = app.screen
+        await wait_for(pilot, lambda: not dialog.query_one("#c-create", Button).disabled, msg="branches loaded")
+        dialog.query_one("#c-to", Select).value = branch.id
+        dialog.query_one("#c-create", Button).press()
+        await wait_for(pilot, lambda: "same" in text_of(dialog.query_one("#c-result", Static)), msg="error shown")
+        assert isinstance(app.screen, CreatePullRequestScreen)

@@ -389,6 +389,18 @@ async def test_approve_decline_comment(client, fake):
     assert declined.state == "DECLINED"
 
 
+async def test_create_pull_request(client, fake):
+    branches = await client.list_all_branches("PRJ", "alpha")
+    assert [b.display_id for b in branches] == ["master", "develop", "feature/x"]
+    pr = await client.create_pull_request("PRJ", "alpha", "refs/heads/develop", "refs/heads/master", " New work ", "why")
+    assert (pr.id, pr.title, pr.state, pr.from_ref.display_id, pr.to_ref.display_id) == (65, "New work", "OPEN", "develop", "master")
+    assert (await client.get_pull_request("PRJ", "alpha", pr.id)).title == "New work"
+    with pytest.raises(ConfigError):
+        await client.create_pull_request("PRJ", "alpha", "refs/heads/develop", "refs/heads/develop", "t")
+    with pytest.raises(ConfigError):
+        await client.create_pull_request("PRJ", "alpha", "refs/heads/develop", "refs/heads/master", "  ")
+
+
 async def test_personal_repos(client, fake):
     page = await client.list_project_repos("~alice")
     assert [r.slug for r in page.values] == ["scratch"]

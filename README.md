@@ -2,7 +2,7 @@
 
 A keyboard-driven terminal UI for **Bitbucket Server / Data Center** (REST API 1.0). You can:
 browse projects and repositories (including a global repo search and favorites), branches, files and file
-contents; list, inspect, diff, approve, comment on, decline and **merge** pull requests; and
+contents; create, list, inspect, diff, approve, comment on, decline and **merge** pull requests; and
 **clone** over HTTPS or SSH.
 
 It was built because the Bitbucket web UI's performance is unreliable, fails to effectively display some PRs, victim to improper enterprise configurations and more. This TUI serves as a very minimal interface between you and the actions you want to take in bitbucket.
@@ -105,7 +105,7 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
 | Any list | ↑/↓/PgUp/PgDn (the next page loads automatically near the end) · **m** load next page · **r** reload/retry · type in the filter box (server-side; Enter applies immediately) |
 | Projects | **/** global repository search · **f** favorites · **~** my personal repositories |
 | Repositories | **\*** add/remove the highlighted repository as a favorite · **y** copy the highlighted repository's web link · **Ctrl+T** switch between the All and Favorites tabs (global search only) |
-| Repository | **f** files · **b** branches · **p** pull requests · **c** clone · **y** copy web link (current location, or the highlighted branch or pull request) · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
+| Repository | **f** files · **b** branches · **p** pull requests · **c** clone · **N** create a pull request from the highlighted branch · **y** copy web link (current location, or the highlighted branch or pull request) · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
 | File view | **m** load more lines |
 | Pull request | **d** diff · **M** merge · **a** approve · **w** needs work · **X** decline · **n** comment · **c** clone source branch · **y** copy web link · **R** refresh · **m** more activity |
 | Diff | **n**/**p** next/previous file · **x** toggle context lines (3/10) · Tab to focus and scroll the diff |
@@ -147,6 +147,9 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
     and asks you to confirm again.
   - **409 vetoed**: each veto and conflict is listed.
   - Timeouts are reported as "outcome unknown", with a prompt to refresh before retrying.
+- **Create** (`N` on the Branches tab): a dialog opens with the highlighted branch as the source
+  and the default branch as the target. Both are changeable, along with the title and an optional
+  description. It `POST`s to `/pull-requests` within the same repository and opens the new PR.
 - **Approve, needs work, decline and comment.** Decline asks for confirmation and sends
   the `version`.
 - **Clone**: HTTPS or SSH, using the repo's `links.clone`.
@@ -213,7 +216,7 @@ cover:
 - a **real `git clone` over HTTP from a local server that requires the Bearer header**,
   asserting the token is not persisted
 - Textual Pilot smoke tests: login errors, browse/paging/filter, files/branches/file view,
-  PR list/detail/diff, the merge 409 → refresh → success flow, the vetoed merge, Esc-cancel
+  PR list/detail/diff, PR creation, the merge 409 → refresh → success flow, the vetoed merge, Esc-cancel
   and UI-timeout surfacing, clone refusal and SSH hint, and an end-to-end clone from the
   TUI
 

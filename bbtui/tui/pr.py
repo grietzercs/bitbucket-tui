@@ -18,7 +18,7 @@ from textual.widgets import Button, Footer, Header, Input, Select, Static, Tabbe
 from textual.worker import Worker
 
 from ..api.errors import ConflictError
-from ..api.models import Activity, Change, MergeCheck, MergeConfig, Page, PullRequest, Repository, format_ts
+from ..api.models import Activity, Branch, Change, MergeCheck, MergeConfig, Page, PullRequest, Repository, format_ts
 from ..api.paging import Pager
 from .common import (
     BaseScreen, ConfirmScreen, PagedTable, TextPromptScreen, copy_link, error_text, guarded, ui_timeout, web_url,
@@ -456,6 +456,114 @@ class DiffScreen(BaseScreen):
         self.context_lines = 10 if self.context_lines == 3 else 3
         if self.current is not None:
             self._show(self.current, force=True)
+
+
+# -------------------------------------------------------------------- create
+class CreatePullRequestScreen(ModalScreen[Optional[PullRequest]]):
+    """Choose source and target branch, title and description, then open the pull request."""
+
+    BINDINGS = [Binding("escape", "close", "Close")]
+
+    DEFAULT_CSS = """
+    CreatePullRequestScreen { align: center middle; }
+    CreatePullRequestScreen > Vertical { width: 90; height: auto; max-height: 95%; border: thick $primary; background: $surface; padding: 1 2; }
+    CreatePullRequestScreen Select, CreatePullRequestScreen Input { margin-bottom: 1; }
+    CreatePullRequestScreen #c-result { height: auto; margin-top: 1; }
+    CreatePullRequestScreen #c-result.error { color: $error; }
+    CreatePullRequestScreen Horizontal { height: auto; }
+    CreatePullRequestScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, repo: Repository, source: Branch) -> None:
+        super().__init__()
+        self.repo = repo
+        self.source = source
+        self.busy = False
+
+    @property
+    def client(self):
+        return self.app.require_client()  # type: ignore[attr-defined]
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(f"Create pull request in {self.repo.full_name}", style="bold underline"))
+            yield Select([], prompt="Loading branches…", allow_blank=True, id="c-from")
+            yield Select([], prompt="Loading branches…", allow_blank=True, id="c-to")
+            yield Input(value=self.source.display_id, placeholder="Title", id="c-title")
+            yield Input(placeholder="Description (optional)", id="c-description")
+            with Horizontal():
+                yield Button("Create", variant="primary", id="c-create", disabled=True)
+                yield Button("Cancel", id="c-cancel")
+            yield Static("", id="c-result")
+
+    def on_mount(self) -> None:
+        self.query_one("#c-from", Select).border_title = "From"
+        self.query_one("#c-to", Select).border_title = "To"
+        self.run_worker(self._load(), exit_on_error=False)
+
+    def _result(self, text: str, error: bool = False) -> None:
+        st = self.query_one("#c-result", Static)
+        st.update(Text(text))
+        st.set_class(error, "error")
+
+    async def _load(self) -> None:
+        try:
+            branches = await guarded(self.client.list_all_branches(self.repo.project.key, self.repo.slug),
+                                     ui_timeout(self))
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            self._result(f"Could not load branches: {error_text(exc)}", True)
+            return
+        options = [(b.display_id, b.id) for b in branches]
+        target = next((b for b in branches if b.is_default and b.id != self.source.id), None) \
+            or next((b for b in branches if b.id != self.source.id), None)
+        source_select, target_select = self.query_one("#c-from", Select), self.query_one("#c-to", Select)
+        source_select.set_options(options)
+        target_select.set_options(options)
+        source_select.value = self.source.id
+        if target is not None:
+            target_select.value = target.id
+        self.query_one("#c-create", Button).disabled = False
+
+    def action_close(self) -> None:
+        if not self.busy:
+            self.dismiss(None)
+
+    @on(Button.Pressed, "#c-cancel")
+    def _cancel(self) -> None:
+        self.action_close()
+
+    @on(Button.Pressed, "#c-create")
+    def _create(self) -> None:
+        source, target = self.query_one("#c-from", Select), self.query_one("#c-to", Select)
+        if source.is_blank() or target.is_blank():
+            self._result("Choose both branches.", True)
+            return
+        self.run_worker(
+            self._submit(str(source.value), str(target.value), self.query_one("#c-title", Input).value,
+                         self.query_one("#c-description", Input).value),
+            group="create", exclusive=True, exit_on_error=False,
+        )
+
+    async def _submit(self, from_id: str, to_id: str, title: str, description: str) -> None:
+        self.busy = True
+        self.query_one("#c-create", Button).disabled = True
+        self._result("Creating pull request…")
+        try:
+            pr = await guarded(
+                self.client.create_pull_request(self.repo.project.key, self.repo.slug, from_id, to_id, title, description),
+                ui_timeout(self),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            self.busy = False
+            self.query_one("#c-create", Button).disabled = False
+            self._result(f"Create failed: {error_text(exc)}", True)
+            return
+        self.busy = False
+        self.dismiss(pr)
 
 
 # --------------------------------------------------------------------- merge
