@@ -105,9 +105,10 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
 | Any list | ↑/↓/PgUp/PgDn (the next page loads automatically near the end) · **m** load next page · **r** reload/retry · type in the filter box (server-side; Enter applies immediately) |
 | Projects | **/** global repository search · **f** favorites · **~** my personal repositories |
 | Repositories | **\*** add/remove the highlighted repository as a favorite · **y** copy the highlighted repository's web link · **Ctrl+T** switch between the All and Favorites tabs (global search only) |
-| Repository | **f** files · **b** branches · **p** pull requests · **c** clone · **N** create a pull request from the highlighted branch · **y** copy web link (current location, or the highlighted branch or pull request) · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
+| Repository | **f** files · **b** branches · **h** commits · **p** pull requests · **c** clone · **N** create a pull request from the highlighted branch · **y** copy web link (current location, or the highlighted branch or pull request) · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
 | File view | **m** load more lines |
 | Pull request | **d** diff · **M** merge · **a** approve · **w** needs work · **X** decline · **n** comment · **c** clone source branch · **y** copy web link · **R** refresh · **m** more activity |
+| Commits | Enter open the commit's diff |
 | Diff | **n**/**p** next/previous file · **x** toggle context lines (3/10) · Tab to focus and scroll the diff |
 | Clone | **Ctrl+S** start · → accept path completion · Esc cancel a running clone |
 
@@ -127,6 +128,8 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
   repos are never fetched up front.
 - **Branches** support a server-side `filterText`. Selecting a branch switches the file
   browser to that ref.
+- **Commits** lists the commits of the selected branch (`/commits?until=<ref>`), paged. Enter opens
+  the commit's changed files and per-file diffs in the Diff screen.
 - **Files** come from `/browse/{path}?at=<ref>`. Directories are paged. Files are paged
   1000 lines at a time with syntax highlighting (Pygments via Rich). Binary files are
   detected and not displayed.

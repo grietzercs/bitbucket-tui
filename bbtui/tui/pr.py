@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Awaitable, Callable, List, Optional
 
 from rich.console import Group
 from rich.markdown import Markdown
@@ -18,7 +18,7 @@ from textual.widgets import Button, Footer, Header, Input, Select, Static, Tabbe
 from textual.worker import Worker
 
 from ..api.errors import ConflictError
-from ..api.models import Activity, Branch, Change, MergeCheck, MergeConfig, Page, PullRequest, Repository, format_ts
+from ..api.models import Activity, Branch, Change, DiffResult, MergeCheck, MergeConfig, Page, PullRequest, Repository, format_ts
 from ..api.paging import Pager
 from .common import (
     BaseScreen, ConfirmScreen, PagedTable, TextPromptScreen, copy_link, error_text, guarded, ui_timeout, web_url,
@@ -27,6 +27,9 @@ from .diffrender import change_label, change_path, render_file_diff
 
 if TYPE_CHECKING:  # pragma: no cover
     from .app import BitbucketApp
+
+Fetch = Callable[[int, int, str], Awaitable[Page[Change]]]
+FetchDiff = Callable[[Change, int], Awaitable[DiffResult]]
 
 STATUS_STYLE = {"APPROVED": "bold green", "NEEDS_WORK": "bold yellow", "UNAPPROVED": "dim"}
 STATE_STYLE = {"OPEN": "bold green", "MERGED": "bold magenta", "DECLINED": "bold red"}
@@ -251,7 +254,13 @@ class PullRequestScreen(BaseScreen):
         self.run_api(self._load_activity(), group="pr-activity")
 
     def action_diff(self) -> None:
-        self.app.push_screen(DiffScreen(self.repo, self.pr))
+        c, key, slug, pr_id = self.client, self.repo.project.key, self.repo.slug, self.pr.id
+        self.app.push_screen(DiffScreen(
+            f"PR #{pr_id} diff",
+            f"{self.pr.from_ref.display_id} → {self.pr.to_ref.display_id}",
+            lambda start, limit, flt: c.list_changes(key, slug, pr_id, start=start, limit=limit),
+            lambda ch, ctx: c.pr_diff(key, slug, pr_id, ch.path, context_lines=ctx, src_path=ch.src_path),
+        ))
 
     def action_merge(self) -> None:
         if self.pr.state != "OPEN":
@@ -355,10 +364,12 @@ class DiffScreen(BaseScreen):
     DiffScreen #diff-status.error { color: $error; }
     """
 
-    def __init__(self, repo: Repository, pr: PullRequest) -> None:
+    def __init__(self, title: str, sub_title: str, fetch_changes: Fetch, fetch_diff: FetchDiff) -> None:
         super().__init__()
-        self.repo = repo
-        self.pr = pr
+        self._title = title
+        self._sub_title = sub_title
+        self._fetch_changes = fetch_changes
+        self._fetch_diff = fetch_diff
         self.context_lines = 3
         self.current: Optional[Change] = None
         self._diff_worker: Optional[Worker] = None
@@ -379,12 +390,9 @@ class DiffScreen(BaseScreen):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.title = f"PR #{self.pr.id} diff"
-        self.sub_title = f"{self.pr.from_ref.display_id} → {self.pr.to_ref.display_id}"
+        self.title = self._title
+        self.sub_title = self._sub_title
         self.query_one(PagedTable).focus_table()
-
-    async def _fetch_changes(self, start: int, limit: int, flt: str) -> Page[Change]:
-        return await self.client.list_changes(self.repo.project.key, self.repo.slug, self.pr.id, start=start, limit=limit)
 
     def _status(self, text: str, error: bool = False) -> None:
         st = self.query_one("#diff-status", Static)
@@ -413,8 +421,7 @@ class DiffScreen(BaseScreen):
         self._status(f"Loading diff for {change.path}…  (Esc to cancel)")
         try:
             result = await guarded(
-                self.client.pr_diff(self.repo.project.key, self.repo.slug, self.pr.id, change.path,
-                                    context_lines=self.context_lines, src_path=change.src_path),
+                self._fetch_diff(change, self.context_lines),
                 ui_timeout(self),
             )
         except asyncio.CancelledError:

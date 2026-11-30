@@ -15,7 +15,7 @@ from textual.widgets import Footer, Header, Select, Static, TabbedContent, TabPa
 
 from .. import config
 from ..api import PR_STATES
-from ..api.models import Branch, BrowseEntry, Page, Project, PullRequest, Repository, format_ts
+from ..api.models import Branch, BrowseEntry, Commit, Page, Project, PullRequest, Repository, format_ts
 from .common import BaseScreen, PagedTable, copy_link, error_text, guarded, human_size, ui_timeout, web_url
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -217,6 +217,7 @@ class RepoScreen(_Session):
     BINDINGS = [
         Binding("f", "tab('files')", "Files"),
         Binding("b", "tab('branches')", "Branches"),
+        Binding("h", "tab('commits')", "Commits"),
         Binding("p", "tab('prs')", "PRs"),
         Binding("c", "clone", "Clone"),
         Binding("N", "new_pr", "New PR"),
@@ -226,7 +227,7 @@ class RepoScreen(_Session):
     ]
 
     DEFAULT_CSS = """
-    RepoScreen #loc, RepoScreen #pr-bar { height: auto; padding: 0 1; color: $accent; }
+    RepoScreen #loc, RepoScreen #commits-loc, RepoScreen #pr-bar { height: auto; padding: 0 1; color: $accent; }
     RepoScreen #pr-bar Select { width: 30; }
     """
 
@@ -250,6 +251,12 @@ class RepoScreen(_Session):
                                  lambda b: (b.display_id, "yes" if b.is_default else "", b.latest_commit[:12]),
                                  limit=50, filter_placeholder="Filter branches (server-side)…", autoload=False,
                                  id="branches-table")
+            with TabPane("Commits", id="commits"):
+                yield Static(id="commits-loc")
+                yield PagedTable(["Commit", "Message", "Author", "Date"], self._fetch_commits,
+                                 lambda c: (c.display_id, c.subject[:80], c.author.display_name or c.author.name,
+                                            format_ts(c.author_timestamp)),
+                                 limit=50, autoload=False, empty_text="No commits.", id="commits-table")
             with TabPane("Pull requests", id="prs"):
                 with Vertical(id="pr-bar"):
                     yield Select([(s, s) for s in PR_STATES], value="OPEN", allow_blank=False, id="pr-state")
@@ -268,6 +275,9 @@ class RepoScreen(_Session):
     def _update_loc(self) -> None:
         self.query_one("#loc", Static).update(
             Text(f"Branch: {self.ref_label}   Path: /{self.path}   (Enter: open · Backspace: up · b: switch branch)")
+        )
+        self.query_one("#commits-loc", Static).update(
+            Text(f"Branch: {self.ref_label}   (Enter: view diff · b: switch branch)")
         )
 
     async def _fetch_files(self, start: int, limit: int, flt: str) -> Page[BrowseEntry]:
@@ -320,7 +330,28 @@ class RepoScreen(_Session):
         ft = self.query_one("#files-table", PagedTable)
         ft.reload()
         ft.focus_table()
+        commits = self.query_one("#commits-table", PagedTable)
+        if commits.loaded_once:
+            commits.reload()
         self.notify(f"Browsing branch {b.display_id}")
+
+    # ---------------------------------------------------------- commits
+    async def _fetch_commits(self, start: int, limit: int, flt: str) -> Page[Commit]:
+        return await self.client.list_commits(self.repo.project.key, self.repo.slug, until=self.ref,
+                                              start=start, limit=limit)
+
+    @on(PagedTable.Selected, "#commits-table")
+    def _commit_selected(self, ev: PagedTable.Selected) -> None:
+        from .pr import DiffScreen
+
+        commit: Commit = ev.item
+        c, key, slug = self.client, self.repo.project.key, self.repo.slug
+        self.app.push_screen(DiffScreen(
+            f"Commit {commit.display_id}",
+            commit.subject,
+            lambda start, limit, flt: c.list_commit_changes(key, slug, commit.id, start=start, limit=limit),
+            lambda ch, ctx: c.commit_diff(key, slug, commit.id, ch.path, context_lines=ctx, src_path=ch.src_path),
+        ))
 
     # -------------------------------------------------------------- PRs
     async def _fetch_prs(self, start: int, limit: int, flt: str) -> Page[PullRequest]:
@@ -360,7 +391,8 @@ class RepoScreen(_Session):
     @on(TabbedContent.TabActivated)
     def _tab_activated(self, ev: TabbedContent.TabActivated) -> None:
         pane_id = ev.pane.id if ev.pane is not None else ""
-        table_id = {"files": "#files-table", "branches": "#branches-table", "prs": "#prs-table"}.get(pane_id or "")
+        table_id = {"files": "#files-table", "branches": "#branches-table", "commits": "#commits-table",
+                                                   "prs": "#prs-table"}.get(pane_id or "")
         if table_id:
             pt = self.query_one(table_id, PagedTable)
             pt.ensure_loaded()

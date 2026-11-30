@@ -136,6 +136,13 @@ class FakeBitbucket:
                 {"id": "refs/heads/feature/x", "displayId": "feature/x", "type": "BRANCH", "latestCommit": "c" * 40, "isDefault": False},
             ]
         }
+        def commit(n: str, msg: str) -> J:
+            return {"id": n * 40, "displayId": n * 11, "message": msg, "author": USERS["alice"], "authorTimestamp": 1700000000000}
+
+        self.commits = {
+            "": [commit("a", "Add feature X\n\nLonger body."), commit("b", "Initial commit")],
+            "refs/heads/feature/x": [commit("c", "Work in progress on X")],
+        }
         big_lines = [f"line {i}" for i in range(1, 2501)]
         self.files: Dict[str, Dict[str, Any]] = {
             # ref -> {path: content(list[str]) | "DIR" | "BINARY"}
@@ -387,6 +394,19 @@ class FakeBitbucket:
             ft = q.get("filterText", "").lower()
             vals = [b for b in self.branches.get(rk, [{"id": "refs/heads/master", "displayId": "master", "latestCommit": "a" * 40, "isDefault": True}]) if ft in b["displayId"].lower()]
             return httpx.Response(200, json=self._paged(vals, request))
+        if rest == "/commits" and m == "GET":
+            until = q.get("until", "")
+            vals = self.commits.get(until, self.commits[""])
+            return httpx.Response(200, json=self._paged(vals, request))
+        cm = re.match(r"^/commits/([^/]+)/(changes|diff)(?:/(.*))?$", rest)
+        if cm and m == "GET":
+            if cm.group(2) == "changes":
+                return httpx.Response(200, json=self._paged(self.changes.get(1, []), request))
+            d = self.diffs.get(cm.group(3) or "")
+            if d is None:
+                return _err(404, f"No diff for {cm.group(3)}")
+            return httpx.Response(200, json={"contextLines": int(q.get("contextLines", 10)), "whitespace": "SHOW",
+                                             "diffs": [copy.deepcopy(d)], "truncated": False})
         if rest.startswith("/browse") and m == "GET":
             return self._browse(request, rk, rest[len("/browse"):].strip("/"))
         if rest == "/settings/pull-requests" and m == "GET":

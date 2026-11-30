@@ -388,6 +388,29 @@ class Activity:
 
 
 @dataclass
+class Commit:
+    id: str
+    display_id: str
+    message: str
+    author: User
+    author_timestamp: int = 0
+
+    @classmethod
+    def from_json(cls, d: J) -> "Commit":
+        return cls(
+            id=str(d.get("id") or ""),
+            display_id=str(d.get("displayId") or str(d.get("id") or "")[:11]),
+            message=str(d.get("message") or ""),
+            author=User.from_json(d.get("author")),
+            author_timestamp=int(d.get("authorTimestamp") or 0),
+        )
+
+    @property
+    def subject(self) -> str:
+        return self.message.split("\n", 1)[0]
+
+
+@dataclass
 class Change:
     path: str
     type: str  # ADD | MODIFY | DELETE | MOVE | COPY | UNKNOWN

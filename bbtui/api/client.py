@@ -39,6 +39,7 @@ from .models import (
     Branch,
     BrowseEntry,
     Change,
+    Commit,
     DiffResult,
     DirectoryPage,
     FilePage,
@@ -560,6 +561,35 @@ class BitbucketClient:
         url = self._pr_path(project_key, slug, pr_id) + "/diff"
         if path:
             url += "/" + enc_path(path)
+        params = {"contextLines": context_lines, "withComments": "false", "srcPath": src_path or None}
+        return DiffResult.from_json(await self.get_json(url, params))
+
+    async def list_commits(
+        self, project_key: str, slug: str, until: str = "", start: int = 0, limit: int = 50
+    ) -> Page[Commit]:
+        """Commits reachable from ``until`` (a branch id or commit hash; empty = default branch)."""
+        return await self.get_page(
+            f"{self._repo_path(project_key, slug)}/commits",
+            Commit.from_json,
+            start=start,
+            limit=limit,
+            params={"until": until or None},
+        )
+
+    async def list_commit_changes(
+        self, project_key: str, slug: str, commit_id: str, start: int = 0, limit: int = 100
+    ) -> Page[Change]:
+        return await self.get_page(
+            f"{self._repo_path(project_key, slug)}/commits/{enc(commit_id)}/changes",
+            Change.from_json,
+            start=start,
+            limit=limit,
+        )
+
+    async def commit_diff(
+        self, project_key: str, slug: str, commit_id: str, path: str, context_lines: int = 3, src_path: str = ""
+    ) -> DiffResult:
+        url = f"{self._repo_path(project_key, slug)}/commits/{enc(commit_id)}/diff/{enc_path(path)}"
         params = {"contextLines": context_lines, "withComments": "false", "srcPath": src_path or None}
         return DiffResult.from_json(await self.get_json(url, params))
 

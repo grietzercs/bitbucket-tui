@@ -228,6 +228,23 @@ async def test_pr_diff_view(fake):
         await wait_for(pilot, lambda: "Binary file changed" in text_of(diff), msg="binary diff")
 
 
+async def test_commit_diff_view(fake):
+    app = make_app(fake)
+    async with app.run_test(size=SIZE) as pilot:
+        await login(app, pilot)
+        repo = (await app.client.search_repos(name="alpha")).values[0]
+        app.push_screen(RepoScreen(repo))
+        await pilot.pause()
+        await pilot.press("h")
+        commits = app.screen.query_one("#commits-table", PagedTable)
+        await wait_for(pilot, lambda: commits.table.row_count == 2, msg="commits")
+        commits.table.focus()
+        await pilot.press("enter")
+        await wait_for(pilot, lambda: isinstance(app.screen, DiffScreen))
+        diff = app.screen.query_one("#diff", Static)
+        await wait_for(pilot, lambda: "+def main(argv=None):" in text_of(diff), msg="commit diff")
+
+
 async def test_merge_flow_out_of_date_then_success(fake):
     app = make_app(fake)
     async with app.run_test(size=SIZE) as pilot:
