@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from typing import TYPE_CHECKING, List, Optional
 
 from rich.syntax import Syntax
@@ -10,13 +11,17 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import ScrollableContainer, Vertical
-from textual.widgets import Footer, Header, Select, Static, TabbedContent, TabPane
+from textual.containers import Horizontal, ScrollableContainer, Vertical
+from textual.widgets import (Button, Footer, Header, Input, Select, SelectionList, Static, TabbedContent, TabPane,
+                             TextArea)
+from textual.widgets.selection_list import Selection
 
 from .. import config
 from ..api import PR_STATES
 from ..api.models import Branch, BrowseEntry, Commit, Page, Project, PullRequest, Repository, format_ts
-from .common import BaseScreen, PagedTable, copy_link, error_text, guarded, human_size, ui_timeout, web_url
+from ..services import localgit
+from .common import (BaseScreen, PagedTable, PathSuggester, copy_link, error_text, guarded, human_size, ui_timeout,
+                     web_url)
 
 if TYPE_CHECKING:  # pragma: no cover
     from .app import BitbucketApp
@@ -219,16 +224,28 @@ class RepoScreen(_Session):
         Binding("b", "tab('branches')", "Branches"),
         Binding("h", "tab('commits')", "Commits"),
         Binding("p", "tab('prs')", "PRs"),
+        Binding("l", "tab('local')", "Local changes"),
         Binding("c", "clone", "Clone"),
         Binding("N", "new_pr", "New PR"),
         Binding("y", "copy_link", "Copy link"),
         Binding("s", "cycle_state", "PR state", show=False),
         Binding("backspace", "up_dir", "Up dir", show=False),
+        Binding("ctrl+s", "commit(False)", "Commit"),
+        Binding("ctrl+g", "commit(True)", "Commit and push"),
+        Binding("a", "toggle_all", "Check all"),
+        Binding("r", "load_local", "Refresh"),
     ]
+    LOCAL_ACTIONS = ("commit", "toggle_all", "load_local")
 
     DEFAULT_CSS = """
     RepoScreen #loc, RepoScreen #commits-loc, RepoScreen #pr-bar { height: auto; padding: 0 1; color: $accent; }
     RepoScreen #pr-bar Select { width: 30; }
+    RepoScreen #local-info, RepoScreen #local-result { height: auto; padding: 0 1; color: $accent; }
+    RepoScreen .error { color: $error; }
+    RepoScreen #local-files { height: 1fr; }
+    RepoScreen #local-msg { height: 8; }
+    RepoScreen #local-actions { height: auto; }
+    RepoScreen #local-actions Button { margin-right: 2; }
     """
 
     def __init__(self, repo: Repository) -> None:
@@ -238,6 +255,7 @@ class RepoScreen(_Session):
         self.ref_label = "default branch"
         self.path = ""
         self.pr_state = "OPEN"
+        self.local_dir = ""  # git top-level of the local checkout, once loaded
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -263,6 +281,16 @@ class RepoScreen(_Session):
                 yield PagedTable(["#", "Title", "Author", "From → To", "State", "Updated"], self._fetch_prs,
                                  self._pr_row, limit=25, autoload=False, empty_text="No pull requests in this state.",
                                  id="prs-table")
+            with TabPane("Local changes", id="local"):
+                yield Input(suggester=PathSuggester(), placeholder="Local checkout directory (Enter to open)",
+                            id="local-path")
+                yield Static(id="local-info")
+                yield SelectionList[localgit.Change](id="local-files")
+                yield TextArea(id="local-msg", placeholder="Commit message")
+                with Horizontal(id="local-actions"):
+                    yield Button("Commit (Ctrl+S)", variant="primary", id="local-commit")
+                    yield Button("Commit and push (Ctrl+G)", id="local-push")
+                yield Static(id="local-result")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -387,10 +415,108 @@ class RepoScreen(_Session):
 
         self.app.push_screen(PullRequestScreen(self.repo, ev.item))
 
+    # ---------------------------------------------------- local changes
+    def _local_status(self, widget_id: str, text: str, error: bool = False) -> None:
+        st = self.query_one(widget_id, Static)
+        st.update(Text(text))
+        st.set_class(error, "error")
+
+    @on(Input.Submitted, "#local-path")
+    def action_load_local(self) -> None:
+        self.run_worker(self._load_local(self.query_one("#local-path", Input).value), group="local", exclusive=True,
+                        exit_on_error=False)
+
+    async def _load_local(self, path: str) -> None:
+        files = self.query_one("#local-files", SelectionList)
+        try:
+            top = await localgit.toplevel(path)
+            branch, changes = await localgit.status(top)
+        except Exception as exc:  # noqa: BLE001
+            self.local_dir = ""
+            files.clear_options()
+            self._local_status("#local-info", f"{error_text(exc)}\nEnter the local checkout directory above.", True)
+            self.query_one("#local-path", Input).focus()
+            return
+        if top != self.local_dir:
+            self.local_dir = top
+            self.query_one("#local-path", Input).value = top
+            config.save_local_path(self.bapp.server.base_url, self.repo.full_name, top)
+        files.clear_options()
+        files.add_options([
+            Selection(Text(f"{c.group:<10} {c.index}{c.worktree}  " + (f"{c.orig_path} -> " if c.orig_path else "")
+                           + c.path), c, c.staged)
+            for c in changes
+        ])
+        self._local_status("#local-info", f"Branch: {branch}   {len(changes)} changed file(s)   "
+                                          "(Space: check · a: check all · r: refresh)")
+        files.focus()
+
+    def action_toggle_all(self) -> None:
+        files = self.query_one("#local-files", SelectionList)
+        if len(files.selected) == files.option_count:
+            files.deselect_all()
+        else:
+            files.select_all()
+
+    @on(Button.Pressed, "#local-commit")
+    def _commit_pressed(self) -> None:
+        self.action_commit(False)
+
+    @on(Button.Pressed, "#local-push")
+    def _push_pressed(self) -> None:
+        self.action_commit(True)
+
+    def action_commit(self, push: bool) -> None:
+        changes = self.query_one("#local-files", SelectionList).selected
+        message = self.query_one("#local-msg", TextArea).text.strip()
+        problem = ("Open a local checkout first." if not self.local_dir else
+                   "Check at least one file." if not changes else
+                   "Enter a commit message." if not message else "")
+        if problem:
+            self.notify(problem, severity="warning")
+            return
+        self.run_worker(self._commit(changes, message, push), group="local", exclusive=True, exit_on_error=False)
+
+    async def _commit(self, changes: List[localgit.Change], message: str, push: bool) -> None:
+        buttons = list(self.query("#local-actions Button").results(Button))
+        for b in buttons:
+            b.disabled = True
+        try:
+            self._local_status("#local-result", "Committing…")
+            try:
+                await localgit.commit(self.local_dir, changes, message)
+            except Exception as exc:  # noqa: BLE001
+                self._local_status("#local-result", f"Commit failed: {error_text(exc)}", True)
+                return
+            self.query_one("#local-msg", TextArea).clear()
+            if push:
+                self._local_status("#local-result", "Committed. Pushing…")
+                try:
+                    await localgit.push(self.local_dir)
+                except Exception as exc:  # noqa: BLE001
+                    self._local_status("#local-result", f"Committed, but push failed: {error_text(exc)}", True)
+                    return
+            self._local_status("#local-result", f"Committed {len(changes)} file(s)" + (" and pushed." if push else "."))
+        finally:
+            for b in buttons:
+                b.disabled = False
+            await self._load_local(self.local_dir)
+
+    def check_action(self, action: str, parameters: tuple) -> Optional[bool]:
+        return action not in self.LOCAL_ACTIONS or self.query_one(TabbedContent).active == "local"
+
     # ------------------------------------------------------------- tabs
     @on(TabbedContent.TabActivated)
     def _tab_activated(self, ev: TabbedContent.TabActivated) -> None:
+        self.refresh_bindings()
         pane_id = ev.pane.id if ev.pane is not None else ""
+        if pane_id == "local" and self.local_dir:
+            self.query_one("#local-files", SelectionList).focus()
+        elif pane_id == "local":
+            saved = config.load_local_path(self.bapp.server.base_url, self.repo.full_name)
+            path = self.query_one("#local-path", Input)
+            path.value = path.value or saved or os.path.join(self.bapp.settings.clone_dir or "~/dev", self.repo.slug)
+            self.action_load_local()
         table_id = {"files": "#files-table", "branches": "#branches-table", "commits": "#commits-table",
                                                    "prs": "#prs-table"}.get(pane_id or "")
         if table_id:

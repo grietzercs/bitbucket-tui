@@ -3,7 +3,7 @@
 A keyboard-driven terminal UI for **Bitbucket Server / Data Center** (REST API 1.0). You can:
 browse projects and repositories (including a global repo search and favorites), branches, files and file
 contents; create, list, inspect, diff, approve, comment on, decline and **merge** pull requests; and
-**clone** over HTTPS or SSH.
+**clone** over HTTPS or SSH; and commit and push a local checkout's changes.
 
 It was built because the Bitbucket web UI's performance is unreliable, fails to effectively display some PRs, victim to improper enterprise configurations and more. This TUI serves as a very minimal interface between you and the actions you want to take in bitbucket.
 
@@ -105,10 +105,11 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
 | Any list | ↑/↓/PgUp/PgDn (the next page loads automatically near the end) · **m** load next page · **r** reload/retry · type in the filter box (server-side; Enter applies immediately) |
 | Projects | **/** global repository search · **f** favorites · **~** my personal repositories |
 | Repositories | **\*** add/remove the highlighted repository as a favorite · **y** copy the highlighted repository's web link · **Ctrl+T** switch between the All and Favorites tabs (global search only) |
-| Repository | **f** files · **b** branches · **h** commits · **p** pull requests · **c** clone · **N** create a pull request from the highlighted branch · **y** copy web link (current location, or the highlighted branch or pull request) · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
+| Repository | **f** files · **b** branches · **h** commits · **p** pull requests · **l** local changes · **c** clone · **N** create a pull request from the highlighted branch · **y** copy web link (current location, or the highlighted branch or pull request) · **Backspace** up one directory · **s** cycle PR state (OPEN → MERGED → DECLINED → ALL) |
 | File view | **m** load more lines |
 | Pull request | **d** diff · **M** merge · **a** approve · **w** needs work · **X** decline · **n** comment · **c** clone source branch · **y** copy web link · **R** refresh · **m** more activity |
 | Commits | Enter open the commit's diff |
+| Local changes | Enter (in the path box) open the checkout · **Space** check/uncheck a file · **a** check all/none · **r** refresh · **Ctrl+S** commit checked files · **Ctrl+G** commit and push |
 | Diff | **n**/**p** next/previous file · **x** toggle context lines (3/10) · Tab to focus and scroll the diff |
 | Clone | **Ctrl+S** start · → accept path completion · Esc cancel a running clone |
 
@@ -130,6 +131,14 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
   browser to that ref.
 - **Commits** lists the commits of the selected branch (`/commits?until=<ref>`), paged. Enter opens
   the commit's changed files and per-file diffs in the Diff screen.
+- **Local changes** shows `git status` of a local checkout of the repository, grouped as Conflict,
+  Staged, Unstaged and Untracked, each with a checkbox (staged files start checked).
+  - The checkout directory defaults to the path the repo was last opened or cloned to, else
+    `<clone dir>/<slug>`, and is remembered per server in `~/.config/bitbucket-tui/local_paths.json`.
+  - **Commit** runs `git add -A` on the checked files, then `git commit -- <checked files>`: only checked
+    files are committed, and other staged files stay staged.
+  - **Commit and push** then runs `git push`, or `git push -u origin HEAD` when the branch has no upstream.
+    Push uses your normal git credentials (credential helper or SSH key) without prompting.
 - **Files** come from `/browse/{path}?at=<ref>`. Directories are paged. Files are paged
   1000 lines at a time with syntax highlighting (Pygments via Rich). Binary files are
   detected and not displayed.
@@ -218,17 +227,19 @@ cover:
 - keychain storage (in-memory backend), clone command construction, and destination checks
 - a **real `git clone` over HTTP from a local server that requires the Bearer header**,
   asserting the token is not persisted
+- local status, commit of checked files only (renames, untracked, odd file names) and push against a real
+  local repository and bare remote
 - Textual Pilot smoke tests: login errors, browse/paging/filter, files/branches/file view,
   PR list/detail/diff, PR creation, the merge 409 → refresh → success flow, the vetoed merge, Esc-cancel
-  and UI-timeout surfacing, clone refusal and SSH hint, and an end-to-end clone from the
-  TUI
+  and UI-timeout surfacing, clone refusal and SSH hint, an end-to-end clone from the
+  TUI, and commit and push from the Local changes tab
 
 ## File structure
 
 ```
 bbtui/
   api/        REST client, auth headers, error mapping, paging, TLS setup, response models
-  services/   Non-UI logic (git clone with token-free HTTPS and SSH preflight)
+  services/   Non-UI logic (git clone with token-free HTTPS and SSH preflight; local status, commit, push)
   tui/        Textual app and screens (login, browse, pull request, diff rendering, clone)
   testing/    In-memory fake Bitbucket server used by tests and `make demo`
   config.py   Settings, .env parsing, saved config and favorites

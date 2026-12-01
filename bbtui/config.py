@@ -103,18 +103,21 @@ def favorites_path() -> str:
     return os.path.join(config_dir(), "favorites.json")
 
 
-def _read_favorites() -> Dict[str, List[str]]:
-    """Favorite repositories ("PROJECT/slug") keyed by server base URL."""
-    path = favorites_path()
+def _read_json(path: str) -> Dict[str, Any]:
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:
-        log.warning("Ignoring unreadable favorites %s: %s", path, exc)
+        log.warning("Ignoring unreadable %s: %s", path, exc)
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def _read_favorites() -> Dict[str, List[str]]:
+    """Favorite repositories ("PROJECT/slug") keyed by server base URL."""
+    return _read_json(favorites_path())
 
 
 def load_favorites(base_url: str) -> List[str]:
@@ -129,6 +132,21 @@ def toggle_favorite(base_url: str, full_name: str) -> bool:
     data[base_url] = names + [full_name] if added else [n for n in names if n != full_name]
     _write_json(favorites_path(), data)
     return added
+
+
+def local_paths_path() -> str:
+    return os.path.join(config_dir(), "local_paths.json")
+
+
+def load_local_path(base_url: str, full_name: str) -> str:
+    """Local checkout directory last used for a repository ("PROJECT/slug") on this server, or ""."""
+    return str(_read_json(local_paths_path()).get(base_url, {}).get(full_name, ""))
+
+
+def save_local_path(base_url: str, full_name: str, path: str) -> None:
+    data = _read_json(local_paths_path())
+    data[base_url] = {**data.get(base_url, {}), full_name: path}
+    _write_json(local_paths_path(), data)
 
 
 def forget() -> None:

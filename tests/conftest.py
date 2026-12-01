@@ -1,4 +1,5 @@
 import os
+import subprocess
 
 import pytest
 
@@ -29,3 +30,22 @@ async def client(fake):
     c = BitbucketClient(DEMO_URL, BearerTokenAuth(DEMO_TOKEN), transport=fake.transport(), backoff=0)
     yield c
     await c.aclose()
+
+
+def run(*args, cwd):
+    return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture
+def work(tmp_path):
+    remote, work = tmp_path / "remote.git", tmp_path / "work"
+    run("init", "-q", "--bare", "-b", "main", str(remote), cwd=tmp_path)
+    run("init", "-q", "-b", "main", str(work), cwd=tmp_path)
+    for k, v in (("user.name", "Test"), ("user.email", "test@example.test"), ("commit.gpgsign", "false")):
+        run("config", k, v, cwd=work)
+    run("remote", "add", "origin", str(remote), cwd=work)
+    for name in ("a.txt", "b.txt", "old.txt"):
+        (work / name).write_text(name)
+    run("add", ".", cwd=work)
+    run("commit", "-q", "-m", "init", cwd=work)
+    return work

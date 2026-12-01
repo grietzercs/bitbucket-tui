@@ -2,9 +2,11 @@
 
 import asyncio
 
+from conftest import run
 from rich.console import Console
-from textual.widgets import Button, Input, RadioButton, Select, Static
+from textual.widgets import Button, Input, RadioButton, Select, SelectionList, Static, TextArea
 
+from bbtui import config
 from bbtui.config import EnvCredentials, Settings
 from bbtui.testing.fake_server import DEMO_TOKEN, DEMO_URL, FakeBitbucket
 from bbtui.tui.app import BitbucketApp
@@ -542,3 +544,40 @@ async def test_create_pr_rejects_same_branch(fake):
         dialog.query_one("#c-create", Button).press()
         await wait_for(pilot, lambda: "same" in text_of(dialog.query_one("#c-result", Static)), msg="error shown")
         assert isinstance(app.screen, CreatePullRequestScreen)
+
+
+async def test_local_changes_commit_and_push(fake, work):
+    (work / "a.txt").write_text("staged")
+    run("add", "a.txt", cwd=work)
+    (work / "b.txt").write_text("unstaged")
+    app = make_app(fake)
+    async with app.run_test(size=SIZE) as pilot:
+        await login(app, pilot)
+        repo = (await app.client.search_repos(name="alpha")).values[0]
+        app.push_screen(RepoScreen(repo))
+        await pilot.pause()
+        screen = app.screen
+        await pilot.press("l")  # default /tmp/alpha is not a checkout
+        info = screen.query_one("#local-info", Static)
+        await wait_for(pilot, lambda: "Enter the local checkout" in text_of(info), msg="path error")
+        path = screen.query_one("#local-path", Input)
+        path.value = str(work)
+        path.focus()
+        await pilot.press("enter")
+        files = screen.query_one("#local-files", SelectionList)
+        await wait_for(pilot, lambda: files.option_count == 2, msg="changes listed")
+        assert [c.path for c in files.selected] == ["a.txt"]  # staged files start checked
+        await pilot.press("ctrl+s")  # no message yet: nothing happens
+        assert run("rev-list", "--count", "HEAD", cwd=work).strip() == "1"
+        await pilot.press("a")  # check all
+        assert len(files.selected) == 2
+        screen.query_one("#local-msg", TextArea).text = "Update a and b"
+        await pilot.press("ctrl+g")
+        result = screen.query_one("#local-result", Static)
+        await wait_for(pilot, lambda: "and pushed" in text_of(result), timeout=20, msg="commit and push")
+        await wait_for(pilot, lambda: files.option_count == 0, msg="list refreshed")
+        assert run("log", "-1", "--format=%s", cwd=work).strip() == "Update a and b"
+        assert run("rev-parse", "origin/main", cwd=work) == run("rev-parse", "HEAD", cwd=work)
+        assert screen.query_one("#local-msg", TextArea).text == ""
+
+    assert config.load_local_path(DEMO_URL, repo.full_name) == str(work.resolve())

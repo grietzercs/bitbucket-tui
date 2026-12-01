@@ -281,6 +281,10 @@ class CloneScreen(BaseScreen):
         s = self.bapp.settings
         s.clone_dir = os.path.dirname(dest)
         s.clone_protocol = protocol
+        try:
+            config.save_local_path(self.bapp.server.base_url, self.repo.full_name, dest)
+        except OSError:
+            pass
         if s.remember and not self.bapp.demo:
             try:
                 config.save(s)
