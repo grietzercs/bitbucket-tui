@@ -5,7 +5,7 @@ import pytest
 from keyring.backend import KeyringBackend
 
 from bbtui import config, keychain
-from bbtui.__main__ import build_parser, resolve_settings
+from bbtui.__main__ import build_parser, main, resolve_settings
 from bbtui.config import EnvCredentials
 from bbtui.testing.fake_server import DEMO_TOKEN, DEMO_URL, FakeBitbucket
 
@@ -88,3 +88,22 @@ async def test_login_opt_in_keychain_saves_token_not_in_config(mem_keyring):
     async with app2.run_test(size=SIZE) as pilot:
         await pilot.pause()
         assert app2.screen.query_one("#secret", Input).value == DEMO_TOKEN
+
+
+def test_check_reports_dependencies(tmp_path, monkeypatch, capsys):
+    for name, output in (("git", "git version 2.50.1"), ("ssh", "")):
+        (tmp_path / name).write_text(f"#!/bin/sh\necho {output}\n")
+        (tmp_path / name).chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert main(["--check", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["ok"] is True
+
+    (tmp_path / "git").write_text("#!/bin/sh\necho git version 2.20.0\n")
+    (tmp_path / "ssh").unlink()
+    assert main(["--check", "--json"]) == 1
+    report = json.loads(capsys.readouterr().out)
+    assert [(d["name"], d["status"]) for d in report["dependencies"]] == [("git", "outdated"), ("ssh", "missing")]
+
+    (tmp_path / "git").unlink()
+    assert main(["--check"]) == 1
+    assert "git: missing - needs git 2.31 or later" in capsys.readouterr().out

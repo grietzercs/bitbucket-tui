@@ -84,3 +84,9 @@ async def test_toplevel_and_errors(work, tmp_path):
         await localgit.toplevel(str(tmp_path / "missing"))
     with pytest.raises(localgit.GitError, match="not a git repository"):
         await localgit.toplevel(str(tmp_path))
+
+
+async def test_missing_git(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(localgit.GitError, match="git was not found on PATH"):
+        await localgit.toplevel(str(tmp_path))

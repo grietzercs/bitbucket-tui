@@ -207,16 +207,15 @@ class CloneScreen(BaseScreen):
         self._result("")
         progress.update("")
         try:
-            if protocol == "http":
-                ver = await git_version()
-                if ver is None:
-                    self._result("git was not found on PATH.", "error")
-                    return
-                if ver < MIN_GIT_FOR_ENV_CONFIG:
-                    self._result(
-                        f"git {ver[0]}.{ver[1]} is too old for secret-free HTTPS auth (needs >= 2.31).", "error"
-                    )
-                    return
+            ver = await git_version()
+            if ver is None:
+                self._result("git was not found on PATH.", "error")
+                return
+            if protocol == "http" and ver < MIN_GIT_FOR_ENV_CONFIG:
+                self._result(
+                    f"git {ver[0]}.{ver[1]} is too old for secret-free HTTPS auth (needs >= 2.31).", "error"
+                )
+                return
             auth = self.bapp.client.auth if self.bapp.client else None
             try:
                 plan = build_clone_plan(url, dest, protocol, auth if protocol == "http" else None, branch=branch)
@@ -250,10 +249,10 @@ class CloneScreen(BaseScreen):
             rc = await self.runner.run(on_line)
             progress.update("")
             if rc == 0:
-                msg = f"✓ Cloned into {plan.dest}\nRemote URL: {plan.url}"
+                msg = f"Cloned into {plan.dest}\nRemote URL: {plan.url}"
                 if plan.protocol == "http":
                     if config_contains_secret(plan.dest, plan.secrets):
-                        msg += "\n⚠ WARNING: credentials were found in .git/config; remove them!"
+                        msg += "\nWARNING: credentials were found in .git/config; remove them!"
                     else:
                         msg += (
                             "\nNo credentials were stored in the clone. For later fetch/push over HTTPS, git will use "

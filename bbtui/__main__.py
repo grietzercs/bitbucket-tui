@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import json
 import os
 import sys
 from typing import Dict, List, Mapping, Optional, Tuple
@@ -31,6 +33,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="write a redacted debug log (env: BBTUI_DEBUG_LOG)")
     p.add_argument("--forget", action="store_true", help="delete remembered settings and exit")
     p.add_argument("--demo", action="store_true", help="run against a built-in fake server (no network)")
+    p.add_argument("--check", action="store_true",
+                   help="report missing external programs and exit (status 1 if any is missing or outdated)")
+    p.add_argument("--json", action="store_true", help="with --check: print the report as JSON")
     p.add_argument("--version", action="version", version=f"bbtui {__version__}")
     return p
 
@@ -74,6 +79,19 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"Removed {config.config_path()} (Keychain items, if any, remain under service 'bitbucket-tui').")
         return 0
 
+    if args.check:
+        from .services.deps import check_dependencies
+
+        deps = asyncio.run(check_dependencies())
+        ok = all(d["status"] == "ok" for d in deps)
+        if args.json:
+            print(json.dumps({"ok": ok, "dependencies": deps}, indent=2))
+        else:
+            for d in deps:
+                print(f"{d['name']}: {d['status']}" + (f" ({d['found']})" if d["found"] else "")
+                      + ("" if d["status"] == "ok" else f" - needs {d['needs']}"))
+        return 0 if ok else 1
+
     log_path = setup_logging(args.debug_log)
     try:
         settings, creds, env = resolve_settings(args, os.environ)
@@ -105,7 +123,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     app.run()
     if log_path:
         print(f"Debug log (redacted): {log_path}")
-    return 0
+    return app.return_code or 0
 
 
 if __name__ == "__main__":

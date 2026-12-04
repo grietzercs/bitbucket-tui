@@ -17,7 +17,45 @@ system `python3` is enough, and everything installs into a project-local `.venv`
 Node and Homebrew packages are not needed. Textual includes a headless test driver
 (Pilot), which the test suite uses for the login → browse → PR → merge → clone flows.
 
-## Install and run
+## Install
+
+The standalone executable includes Python and every library. It installs for the current user,
+without administrator rights, and puts `bbtui` on `PATH`.
+
+macOS and Linux (downloads the DMG or AppImage below and installs the executable in it to `~/.local/bin`):
+
+```sh
+curl -fsSL https://github.com/grietzercs/bitbucket-tui/releases/latest/download/install.sh | sh
+```
+
+Windows PowerShell (to `%LOCALAPPDATA%\Programs\bbtui`; unverified, as it needs a Windows machine):
+
+```powershell
+irm https://github.com/grietzercs/bitbucket-tui/releases/latest/download/install.ps1 | iex
+```
+
+`BBTUI_INSTALL_DIR` changes the target directory. Run the same command again to update.
+
+Each [release](https://github.com/grietzercs/bitbucket-tui/releases) has these files:
+
+| System | File | Using it directly |
+|---|---|---|
+| macOS (Apple silicon, Intel) | `bbtui-macos-{arm64,x86_64}.dmg` | Open it and run `Install bbtui.command` |
+| Linux with glibc 2.28 or later (Debian 10, RHEL 8, Ubuntu 18.10 and newer) | `bbtui-linux-{x86_64,arm64}.AppImage` | `chmod +x` it and run it from a terminal (needs FUSE, or `APPIMAGE_EXTRACT_AND_RUN=1`) |
+| Windows | `bbtui-windows-x86_64.exe` | Run it from a terminal |
+
+After a browser download, allow the first run in System Settings > Privacy & Security > Open Anyway
+(macOS) or More info > Run anyway (Windows SmartScreen). The install commands above avoid this step.
+
+Cloning and the Local changes tab run `git` (2.31 or later) and, for SSH, `ssh`. The installer
+reports either one if it is missing, and so does:
+
+```sh
+bbtui --check          # readable report; exit status 1 if anything is missing or outdated
+bbtui --check --json   # the same report as {"ok": ..., "dependencies": [{"name", "status", "found", "needs"}]}
+```
+
+## Run from source
 
 ```sh
 cd bitbucket-tui
@@ -33,7 +71,35 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/bbtui                      # or: .venv/bin/python -m bbtui
 ```
 
-`pipx install .` also works if you prefer a global `bbtui` command.
+### Building the executable
+
+Requires [uv](https://docs.astral.sh/uv/), which supplies the Python that gets bundled. Linux also needs
+`binutils` and `file`.
+
+```sh
+make package         # run the tests, build and smoke-test dist/bbtui, and package it as a release file
+make install-global  # the same, then install it as the global bbtui command
+```
+
+Both do nothing when the sources have not changed. On Windows, run
+`uv run --no-project packaging/build.py`, then `.\install.ps1 dist\bbtui.exe` (unverified, as above).
+
+### Releases
+
+`.github/workflows/build.yml` runs the same build on macOS, Linux and Windows for every pull request
+and every push to `main`. The test suite runs on macOS and Linux; Windows gets the smoke test.
+Every run keeps its DMG, AppImage and EXE files as workflow artifacts.
+
+The version is `__version__` in `bbtui/__init__.py` and follows [semantic versioning](https://semver.org/).
+When all platforms pass on `main` and the version has no `v<version>` tag, the workflow creates that tag
+and a GitHub release with the packages, the installers and `SHA256SUMS`. The install commands above
+always use the latest release.
+
+| Change | Raise |
+|---|---|
+| Incompatible change to command-line options, environment variables or saved configuration | MAJOR (MINOR while the version is 0.x) |
+| New feature | MINOR |
+| Bug fix | PATCH |
 
 ### Pointing it at a server
 
@@ -241,13 +307,21 @@ cover:
 ```
 bbtui/
   api/        REST client, auth headers, error mapping, paging, TLS setup, response models
-  services/   Non-UI logic (git clone with token-free HTTPS and SSH preflight; local status, diff, commit, push)
+  services/   Non-UI logic (git clone with token-free HTTPS and SSH preflight; local status, diff, commit, push;
+              external program check)
   tui/        Textual app and screens (login, browse, pull request, diff rendering, clone)
   testing/    In-memory fake Bitbucket server used by tests and `make demo`
   config.py   Settings, .env parsing, saved config and favorites
   keychain.py Opt-in macOS Keychain storage
   redact.py   Secret scrubbing for logs, errors and git output
   logsetup.py Opt-in debug log
+packaging/
+  build.py    Tests, builds and smoke-tests the standalone executable
+  entry.py    Entry script of the executable
+  linux/      Desktop entry and icon for the AppImage
+install.sh    Per-user installer for macOS and Linux
+install.ps1   Per-user installer for Windows
+.github/      Build and release workflow
 tests/        Offline test suite (unit, fake server, Textual Pilot)
 ```
 
@@ -259,11 +333,18 @@ tests/        Offline test suite (unit, fake server, Textual Pilot)
 | Logic with no UI (git, filesystem) | `bbtui/services/` |
 | A screen or widget | `bbtui/tui/` |
 | A new endpoint on the fake server | `bbtui/testing/fake_server.py` |
+| A build or packaging step | `packaging/build.py`, so local and CI builds stay the same |
+| A program bbtui runs | a check in `bbtui/services/deps.py` |
 | A test | `tests/test_<area>.py` |
 
 Rules:
 
+- A change to be released raises `__version__` in `bbtui/__init__.py`, the only place the version is set.
 - `api/` and `services/` never import from `tui/`.
 - Every network call needs a timeout; only GETs are retried.
 - Anything user-typed that is secret must pass through `redact.py` before it is logged or shown.
+- The executable is built with Python 3.12: 3.13 and later reject internal CAs that are not strictly
+  RFC 5280 compliant, which shows up only when connecting.
+- A module imported by computed name must be passed to PyInstaller in `packaging/build.py`, or the
+  executable fails at runtime.
 - Tests run offline; do not add tests that need a real server.

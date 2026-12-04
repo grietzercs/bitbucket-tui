@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=bbtui
+Comment=Terminal UI for Bitbucket Server / Data Center
+Exec=bbtui
+Icon=bbtui
+Terminal=true
+Categories=Development;RevisionControl;

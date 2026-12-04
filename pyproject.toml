@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bitbucket-tui"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Keyboard-driven terminal UI for Bitbucket Server / Data Center (browse, PRs, diffs, merge, clone)"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -22,9 +22,13 @@ dev = [
     "pytest-asyncio>=0.23",
     "respx>=0.21",
 ]
+build = ["pyinstaller>=6.22"]
 
 [project.scripts]
 bbtui = "bbtui.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "bbtui.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["bbtui*"]

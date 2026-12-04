@@ -59,10 +59,13 @@ async def git(repo_dir: str, *args: str, timeout: float = 30, ok: Tuple[int, ...
     """Run git in ``repo_dir`` without prompts; return stdout or raise :class:`GitError` with stderr."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=15")
-    proc = await asyncio.create_subprocess_exec(
-        "git", "--literal-pathspecs", "-C", repo_dir, *args,
-        stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
-    )
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", "--literal-pathspecs", "-C", repo_dir, *args,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
+        )
+    except FileNotFoundError:
+        raise GitError("git was not found on PATH") from None
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except asyncio.TimeoutError:

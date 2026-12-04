@@ -1,0 +1,68 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-15, asset: bbtui-macos-arm64.dmg }
+          - { runner: macos-15-intel, asset: bbtui-macos-x86_64.dmg }
+          # Built in a glibc 2.28 container: the executable needs at least the glibc it was built with.
+          - { runner: ubuntu-24.04, asset: bbtui-linux-x86_64.AppImage, container: quay.io/pypa/manylinux_2_28_x86_64 }
+          - { runner: ubuntu-24.04-arm, asset: bbtui-linux-arm64.AppImage, container: quay.io/pypa/manylinux_2_28_aarch64 }
+          - { runner: windows-2025, asset: bbtui-windows-x86_64.exe }
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Install the tools appimagetool needs
+        if: matrix.container
+        run: dnf -y install file
+      - name: Test and build
+        run: uv run --no-project packaging/build.py
+      - name: Install (macOS, Linux)
+        if: runner.os != 'Windows'
+        run: sh install.sh "dist/${{ matrix.asset }}" && "$HOME/.local/bin/bbtui" --version
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        run: ./install.ps1 "dist/${{ matrix.asset }}"; bbtui --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=v$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' bbtui/__init__.py)
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "::notice::$tag is already released; raise __version__ in bbtui/__init__.py to publish this build"
+            exit 0
+          fi
+          (cd assets && sha256sum -- * > SHA256SUMS)
+          gh release create "$tag" assets/* install.sh install.ps1 \
+            --target "$GITHUB_SHA" --latest --generate-notes
