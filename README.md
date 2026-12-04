@@ -110,7 +110,7 @@ Keychain items can be removed in Keychain Access by searching for `bitbucket-tui
 | Pull request | **d** diff · **M** merge · **a** approve · **w** needs work · **X** decline · **n** comment · **c** clone source branch · **y** copy web link · **R** refresh · **m** more activity |
 | Commits | Enter open the commit's diff |
 | Local changes | Enter (in the path box) open the checkout · **Space** check/uncheck a file · **a** check all/none · **r** refresh · **Ctrl+S** commit checked files · **Ctrl+G** commit and push |
-| Diff | **n**/**p** next/previous file · **x** toggle context lines (3/10) · Tab to focus and scroll the diff |
+| Diff | **n**/**p** next/previous file · **x** toggle context lines (3/10) · Tab to focus and scroll the diff · ←/→ or Ctrl+PgUp/PgDn scroll sideways |
 | Clone | **Ctrl+S** start · → accept path completion · Esc cancel a running clone |
 
 ## Features

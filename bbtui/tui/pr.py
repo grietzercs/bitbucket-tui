@@ -12,7 +12,7 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Header, Input, Select, Static, TabbedContent, TabPane
 from textual.worker import Worker
@@ -385,7 +385,7 @@ class DiffScreen(BaseScreen):
             yield PagedTable(["", "Changed file"], self._fetch_changes,
                              lambda c: (change_label(c), change_path(c)), limit=100,
                              empty_text="No changed files.", id="changes")
-            with VerticalScroll(id="diff-scroll"):
+            with ScrollableContainer(id="diff-scroll"):
                 yield Static("Select a file to view its diff.", id="diff")
         yield Footer()
 
@@ -439,7 +439,7 @@ class DiffScreen(BaseScreen):
             if result.truncated:
                 body.append("\n… diff truncated by server …\n", style="bold yellow")
             diff.update(body)
-        self.query_one("#diff-scroll", VerticalScroll).scroll_home(animate=False)
+        self.query_one("#diff-scroll", ScrollableContainer).scroll_home(animate=False)
         pt = self.query_one(PagedTable)
         idx = pt.table.cursor_row + 1
         self._status(f"File {idx}/{len(pt.items)}{'+' if not pt.pager.exhausted else ''}: {change.path}  "

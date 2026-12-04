@@ -230,6 +230,25 @@ async def test_pr_diff_view(fake):
         await wait_for(pilot, lambda: "Binary file changed" in text_of(diff), msg="binary diff")
 
 
+async def test_diff_scrolls_horizontally(fake):
+    fake.diffs["src/app.py"]["hunks"][0]["segments"][0]["lines"][0]["line"] = "\t" + "a" * 300 + "END"
+    app = make_app(fake)
+    async with app.run_test(size=SIZE) as pilot:
+        await login(app, pilot)
+        await _open_pr(app, pilot, 1)
+        await pilot.press("d")
+        await wait_for(pilot, lambda: isinstance(app.screen, DiffScreen))
+        scroll = app.screen.query_one("#diff-scroll")
+        await wait_for(pilot, lambda: scroll.max_scroll_x > 0, msg="wide diff")
+        scroll.focus()
+        await pilot.press("right")
+        await wait_for(pilot, lambda: scroll.scroll_x > 0, msg="scrolled right")
+        scroll.scroll_to(x=scroll.max_scroll_x, animate=False)
+        await wait_for(pilot, lambda: "END" in app.export_screenshot(), msg="line end visible")
+        await pilot.press("n")
+        await wait_for(pilot, lambda: scroll.scroll_x == 0, msg="reset on next file")
+
+
 async def test_commit_diff_view(fake):
     app = make_app(fake)
     async with app.run_test(size=SIZE) as pilot:
