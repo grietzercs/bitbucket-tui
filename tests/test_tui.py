@@ -586,6 +586,15 @@ async def test_local_changes_commit_and_push(fake, work):
         files = screen.query_one("#local-files", SelectionList)
         await wait_for(pilot, lambda: files.option_count == 2, msg="changes listed")
         assert [c.path for c in files.selected] == ["a.txt"]  # staged files start checked
+        await pilot.press("down", "d")  # diff opens on the highlighted file
+        await wait_for(pilot, lambda: isinstance(app.screen, DiffScreen), msg="diff screen")
+        diff = app.screen.query_one("#diff", Static)
+        await wait_for(pilot, lambda: "+unstaged" in text_of(diff), msg="highlighted file diff")
+        await pilot.press("p")
+        await wait_for(pilot, lambda: "+staged" in text_of(diff), msg="previous file diff")
+        await pilot.press("escape")
+        await wait_for(pilot, lambda: app.screen is screen, msg="back")
+        assert [c.path for c in files.selected] == ["a.txt"]
         await pilot.press("ctrl+s")  # no message yet: nothing happens
         assert run("rev-list", "--count", "HEAD", cwd=work).strip() == "1"
         await pilot.press("a")  # check all

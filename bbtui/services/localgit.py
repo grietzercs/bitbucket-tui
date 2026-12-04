@@ -1,15 +1,18 @@
-"""Status, commit and push for a local working copy, through the git CLI."""
+"""Status, diff, commit and push for a local working copy, through the git CLI."""
 
 from __future__ import annotations
 
 import asyncio
 import os
+import re
 from dataclasses import dataclass
 from typing import List, Tuple
 
+from ..api.models import DiffHunk, DiffLine, DiffResult, FileDiff
 from ..redact import redact
 
 GROUPS = ("Conflict", "Staged", "Unstaged", "Untracked")
+HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)")
 
 
 class GitError(Exception):
@@ -37,8 +40,22 @@ class Change:
     def staged(self) -> bool:
         return self.group == "Staged"
 
+    @property
+    def type(self) -> str:
+        """Change type as the diff screen names it."""
+        if self.group == "Conflict":
+            return "UNKNOWN"
+        code = self.index + self.worktree
+        if "D" in code:
+            return "DELETE"
+        return {"?": "ADD", "A": "ADD", "R": "MOVE", "C": "COPY"}.get(code.strip()[0], "MODIFY")
 
-async def git(repo_dir: str, *args: str, timeout: float = 30) -> str:
+    @property
+    def src_path(self) -> str:
+        return self.orig_path
+
+
+async def git(repo_dir: str, *args: str, timeout: float = 30, ok: Tuple[int, ...] = (0,)) -> str:
     """Run git in ``repo_dir`` without prompts; return stdout or raise :class:`GitError` with stderr."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=15")
@@ -54,7 +71,7 @@ async def git(repo_dir: str, *args: str, timeout: float = 30) -> str:
     except asyncio.CancelledError:
         proc.kill()
         raise
-    if proc.returncode:
+    if proc.returncode not in ok:
         text = (err or out).decode(errors="replace").strip()
         raise GitError(redact(text) or f"git {args[0]} failed with exit code {proc.returncode}")
     return out.decode(errors="replace")
@@ -74,6 +91,48 @@ async def status(repo_dir: str) -> Tuple[str, List[Change]]:
     branch = next(entries)[3:]
     changes = [Change(e[3:], next(entries) if e[0] in "RC" else "", e[0], e[1]) for e in entries if e]
     return branch, sorted(changes, key=lambda c: (GROUPS.index(c.group), c.path))
+
+
+async def diff(repo_dir: str, change: Change, context_lines: int) -> DiffResult:
+    """Diff of one file against HEAD (staged and unstaged together), which is what committing it would record."""
+    args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", f"-U{context_lines}"]
+    if change.group == "Untracked":
+        # --no-index exits 1 when the files differ.
+        out = await git(repo_dir, *args, "--no-index", "--", "/dev/null", change.path, ok=(0, 1))
+    else:
+        try:
+            base = (await git(repo_dir, "rev-parse", "--verify", "HEAD")).strip()
+        except GitError:  # no commits yet: compare with the empty tree
+            base = (await git(repo_dir, "hash-object", "-t", "tree", "/dev/null")).strip()
+        out = await git(repo_dir, *args, "-M", base, "--", *[p for p in (change.path, change.orig_path) if p])
+    hunks: List[DiffHunk] = []
+    in_hunk = binary = False
+    source = destination = 0
+    for line in out.split("\n"):
+        header = HUNK.match(line)
+        if header:
+            source, destination = int(header[1]), int(header[3])
+            hunks.append(DiffHunk(source, int(header[2] or 1), destination, int(header[4] or 1), [], header[5]))
+            in_hunk = True
+        elif line.startswith("diff "):
+            in_hunk = False
+        elif not in_hunk:
+            binary = binary or line.startswith("Binary files ")
+        elif line.startswith("+"):
+            hunks[-1].lines.append(DiffLine("ADDED", line[1:].rstrip("\r"), destination=destination))
+            destination += 1
+        elif line.startswith("-"):
+            hunks[-1].lines.append(DiffLine("REMOVED", line[1:].rstrip("\r"), source=source))
+            source += 1
+        elif line.startswith(" "):
+            hunks[-1].lines.append(DiffLine("CONTEXT", line[1:].rstrip("\r"), source, destination))
+            source += 1
+            destination += 1
+    return DiffResult([FileDiff(
+        "" if change.type == "ADD" else change.orig_path or change.path,
+        "" if change.type == "DELETE" else change.path,
+        hunks, binary,
+    )])
 
 
 async def commit(repo_dir: str, changes: List[Change], message: str) -> None:

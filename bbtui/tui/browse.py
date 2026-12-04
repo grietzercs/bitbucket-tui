@@ -234,8 +234,9 @@ class RepoScreen(_Session):
         Binding("ctrl+g", "commit(True)", "Commit and push"),
         Binding("a", "toggle_all", "Check all"),
         Binding("r", "load_local", "Refresh"),
+        Binding("d", "local_diff", "Diff"),
     ]
-    LOCAL_ACTIONS = ("commit", "toggle_all", "load_local")
+    LOCAL_ACTIONS = ("commit", "toggle_all", "load_local", "local_diff")
 
     DEFAULT_CSS = """
     RepoScreen #loc, RepoScreen #commits-loc, RepoScreen #pr-bar { height: auto; padding: 0 1; color: $accent; }
@@ -447,8 +448,10 @@ class RepoScreen(_Session):
                            + c.path), c, c.staged)
             for c in changes
         ])
+        if changes:
+            files.highlighted = 0
         self._local_status("#local-info", f"Branch: {branch}   {len(changes)} changed file(s)   "
-                                          "(Space: check · a: check all · r: refresh)")
+                                          "(Space: check · a: check all · d: diff · r: refresh)")
         files.focus()
 
     def action_toggle_all(self) -> None:
@@ -457,6 +460,24 @@ class RepoScreen(_Session):
             files.deselect_all()
         else:
             files.select_all()
+
+    def action_local_diff(self) -> None:
+        from .pr import DiffScreen
+
+        files = self.query_one("#local-files", SelectionList)
+        if files.highlighted is None:
+            self.notify("No changed file to diff.", severity="warning")
+            return
+        top = self.local_dir
+        changes = [files.get_option_at_index(i).value for i in range(files.option_count)]
+
+        async def fetch(start: int, limit: int, flt: str) -> Page[localgit.Change]:
+            return Page(values=list(changes), start=0, limit=len(changes), size=len(changes), is_last_page=True,
+                        next_page_start=None)
+
+        self.app.push_screen(DiffScreen(
+            "Local changes diff", top, fetch, lambda ch, ctx: localgit.diff(top, ch, ctx), row=files.highlighted,
+        ))
 
     @on(Button.Pressed, "#local-commit")
     def _commit_pressed(self) -> None:

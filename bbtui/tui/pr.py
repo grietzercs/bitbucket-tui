@@ -364,8 +364,9 @@ class DiffScreen(BaseScreen):
     DiffScreen #diff-status.error { color: $error; }
     """
 
-    def __init__(self, title: str, sub_title: str, fetch_changes: Fetch, fetch_diff: FetchDiff) -> None:
+    def __init__(self, title: str, sub_title: str, fetch_changes: Fetch, fetch_diff: FetchDiff, row: int = 0) -> None:
         super().__init__()
+        self._start_row = row  # file to highlight once the list has loaded
         self._title = title
         self._sub_title = sub_title
         self._fetch_changes = fetch_changes
@@ -401,6 +402,10 @@ class DiffScreen(BaseScreen):
 
     @on(PagedTable.Highlighted, "#changes")
     def _highlighted(self, ev: PagedTable.Highlighted) -> None:
+        if self._start_row:
+            row, self._start_row = self._start_row, 0
+            ev.table.table.move_cursor(row=row)
+            return
         self._show(ev.item)
 
     @on(PagedTable.Selected, "#changes")
