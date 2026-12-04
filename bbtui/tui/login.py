@@ -109,7 +109,10 @@ class LoginScreen(BaseScreen):
             self.action_connect()
 
     def on_screen_resume(self) -> None:
-        # Back on the login screen: the previous session (if any) is closed.
+        # Back on the login screen: the previous session (if any) is closed. The first resume
+        # event can arrive after auto-connect has already opened the next screen; ignore it then.
+        if self.app.screen is not self:
+            return
         self.bapp.end_session()
         self.sub_title = "connect"
 
